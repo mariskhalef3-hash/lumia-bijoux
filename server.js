@@ -5,14 +5,25 @@ const { Pool } = require('pg');
 
 const app = express();
 app.use(express.json());
-app.use(express.static('public'));
-// robots.txt et plan du site : générés par le serveur (ils autorisent Google)
+
+// robots.txt et plan du site : generes par le serveur (ils autorisent Google)
 app.get('/robots.txt', (req, res) => {
   res.type('text/plain').send('User-agent: *\nAllow: /\n\nSitemap: https://' + req.get('host') + '/sitemap.txt\n');
 });
 app.get('/sitemap.txt', (req, res) => {
   res.type('text/plain').send('https://' + req.get('host') + '/\n');
 });
+app.get('/sitemap.xml', (req, res) => {
+  res.type('application/xml').send(
+    '<?xml version="1.0" encoding="UTF-8"?>\n' +
+    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
+    '  <url><loc>https://' + req.get('host') + '/</loc></url>\n' +
+    '</urlset>\n'
+  );
+});
+
+app.use(express.static('public'));
+
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
   ssl: { rejectUnauthorized: false },
@@ -46,6 +57,7 @@ async function init() {
     description TEXT NOT NULL DEFAULT '',
     price INT NOT NULL,
     color TEXT NOT NULL DEFAULT '#c9ced4',
+    category TEXT NOT NULL DEFAULT '',
     image BYTEA,
     img_v BIGINT NOT NULL DEFAULT 0,
     active BOOLEAN NOT NULL DEFAULT true,
@@ -56,10 +68,17 @@ async function init() {
     for (let i = 0; i < SEED.length; i++) {
       const p = SEED[i];
       await pool.query(
-        'INSERT INTO products(name,description,price,color,sort) VALUES($1,$2,$3,$4,$5)',
+        "INSERT INTO products(name,description,price,color,category,sort) VALUES($1,$2,$3,$4,'Bracelets',$5)",
         [p.name, p.desc, p.price, p.color, i]
       );
     }
+  }
+  // Categories : colonne ajoutee une seule fois, les produits existants passent en "Bracelets"
+  const hadCategory =
+    (await pool.query("SELECT 1 FROM information_schema.columns WHERE table_name='products' AND column_name='category'")).rowCount > 0;
+  if (!hadCategory) {
+    await pool.query("ALTER TABLE products ADD COLUMN category TEXT NOT NULL DEFAULT ''");
+    await pool.query("UPDATE products SET category='Bracelets' WHERE category=''");
   }
   // Photos : plusieurs par produit
   await pool.query(`CREATE TABLE IF NOT EXISTS product_images (
@@ -76,7 +95,7 @@ async function init() {
     WHERE p.image IS NOT NULL
       AND NOT EXISTS (SELECT 1 FROM product_images i WHERE i.product_id = p.id)`);
   await pool.query('UPDATE products SET image = NULL WHERE image IS NOT NULL');
-  // Bannière d'accueil : plusieurs photos qui défilent
+  // Banniere d'accueil : plusieurs photos qui defilent
   await pool.query(`CREATE TABLE IF NOT EXISTS hero_images (
     id SERIAL PRIMARY KEY,
     image BYTEA NOT NULL,
@@ -131,7 +150,7 @@ async function notify(text, subject) {
 app.get('/api/config', async (req, res) => {
   try {
     const r = await pool.query(
-      `SELECT p.id, p.name, p.description, p.price, p.color, ${IMGS_SQL} AS imgs
+      `SELECT p.id, p.name, p.description, p.price, p.color, p.category, ${IMGS_SQL} AS imgs
        FROM products p WHERE p.active ORDER BY p.sort, p.id`
     );
     const hr = await pool.query('SELECT id FROM hero_images ORDER BY sort, id');
@@ -139,7 +158,10 @@ app.get('/api/config', async (req, res) => {
       hero: hr.rows.map((x) => '/api/hero/' + x.id),
       products: r.rows.map((x) => {
         const imgs = (x.imgs || []).map(imgUrl);
-        return { id: x.id, name: x.name, desc: x.description, price: x.price, color: x.color, img: imgs[0] || null, imgs };
+        return {
+          id: x.id, name: x.name, desc: x.description, price: x.price, color: x.color,
+          category: x.category, img: imgs[0] || null, imgs,
+        };
       }),
       wilayas: WILAYAS.map((n) => ({ n, s: shipping(n) })),
     });
@@ -234,14 +256,14 @@ app.patch('/api/admin/orders/:id', admin, async (req, res) => {
 // Produits : liste complete (y compris masques), avec toutes les photos
 app.get('/api/admin/products', admin, async (req, res) => {
   const r = await pool.query(
-    `SELECT p.id, p.name, p.description, p.price, p.active, ${IMGS_SQL} AS imgs
+    `SELECT p.id, p.name, p.description, p.price, p.category, p.active, ${IMGS_SQL} AS imgs
      FROM products p ORDER BY p.sort, p.id`
   );
   res.json(
     r.rows.map((x) => {
       const ids = x.imgs || [];
       return {
-        id: x.id, name: x.name, description: x.description, price: x.price, active: x.active,
+        id: x.id, name: x.name, description: x.description, price: x.price, category: x.category, active: x.active,
         imgs: ids.map((i) => ({ id: i, url: imgUrl(i) })),
         img: ids.length ? imgUrl(ids[0]) : null,
       };
@@ -253,17 +275,19 @@ function cleanProduct(b) {
   const name = String(b.name || '').trim().slice(0, 80);
   const description = String(b.description || '').trim().slice(0, 200);
   const price = Number(b.price);
+  // La categorie n'est modifiee que si elle est envoyee (undefined = on ne change rien)
+  const category = b.category === undefined ? undefined : String(b.category || '').trim().slice(0, 40);
   if (name.length < 2) return { error: 'Nom trop court' };
   if (!Number.isInteger(price) || price < 100 || price > 1000000) return { error: 'Prix invalide' };
-  return { name, description, price };
+  return { name, description, price, category };
 }
 
 app.post('/api/admin/products', admin, async (req, res) => {
   const c = cleanProduct(req.body || {});
   if (c.error) return res.status(400).json({ error: c.error });
   const r = await pool.query(
-    'INSERT INTO products(name,description,price,sort) VALUES($1,$2,$3,(SELECT COALESCE(MAX(sort),0)+1 FROM products)) RETURNING id',
-    [c.name, c.description, c.price]
+    'INSERT INTO products(name,description,price,category,sort) VALUES($1,$2,$3,$4,(SELECT COALESCE(MAX(sort),0)+1 FROM products)) RETURNING id',
+    [c.name, c.description, c.price, c.category || '']
   );
   res.json({ id: r.rows[0].id });
 });
@@ -277,7 +301,10 @@ app.patch('/api/admin/products/:id', admin, async (req, res) => {
   }
   const c = cleanProduct(b);
   if (c.error) return res.status(400).json({ error: c.error });
-  await pool.query('UPDATE products SET name=$1,description=$2,price=$3 WHERE id=$4', [c.name, c.description, c.price, id]);
+  await pool.query(
+    'UPDATE products SET name=$1,description=$2,price=$3,category=COALESCE($5,category) WHERE id=$4',
+    [c.name, c.description, c.price, id, c.category === undefined ? null : c.category]
+  );
   res.json({ ok: true });
 });
 
@@ -322,7 +349,7 @@ app.patch('/api/admin/images/:id', admin, async (req, res) => {
   res.json({ ok: true });
 });
 
-// Bannière d'accueil (photos qui défilent) : gérée depuis l'admin
+// Banniere d'accueil (photos qui defilent) : geree depuis l'admin
 const MAX_HERO = 6;
 app.get('/api/admin/hero', admin, async (req, res) => {
   const r = await pool.query('SELECT id FROM hero_images ORDER BY sort, id');
@@ -353,4 +380,4 @@ app.patch('/api/admin/hero/:id', admin, async (req, res) => {
 });
 
 const port = process.env.PORT || 3000;
-app.listen(port, () => console.log('Lumia Bijoux sur http://localhost:' + port)); 
+app.listen(port, () => console.log('Lumia Bijoux sur http://localhost:' + port));

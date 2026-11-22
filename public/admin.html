@@ -131,7 +131,9 @@ label{display:block;font-size:13px;color:var(--mut);margin:10px 0 4px}
       <div class="card add">
         <b>Ajouter un produit</b>
         <label for="np-n">Nom</label>
-        <input id="np-n" maxlength="80" placeholder="Ex : Bracelet Argent Fin">
+        <input id="np-n" maxlength="80" placeholder="Ex : Bague Soleil">
+        <label for="np-c">Catégorie</label>
+        <input id="np-c" maxlength="40" list="catopts" placeholder="Ex : Bagues, Bracelets, Gourmettes…">
         <label for="np-d">Description</label>
         <input id="np-d" maxlength="200" placeholder="Ex : Acier inoxydable, ne noircit pas">
         <label for="np-p">Prix (DA)</label>
@@ -147,7 +149,7 @@ label{display:block;font-size:13px;color:var(--mut);margin:10px 0 4px}
     <section id="vh" hidden>
       <div class="card add">
         <b>Photos du bandeau d'accueil</b>
-        <p class="mut small" style="margin:6px 0 0">Ces photos défilent en haut de ta boutique, une par une. Choisis de belles photos <b>larges (en paysage)</b> de tes bracelets. 6 photos maximum.</p>
+        <p class="mut small" style="margin:6px 0 0">Ces photos défilent en haut de ta boutique, une par une. Choisis de belles photos <b>larges (en paysage)</b> de tes bijoux. 6 photos maximum.</p>
         <div class="err" id="h-m" aria-live="polite"></div>
         <button class="primary" id="h-add">Ajouter des photos</button>
       </div>
@@ -155,6 +157,9 @@ label{display:block;font-size:13px;color:var(--mut);margin:10px 0 4px}
     </section>
   </main>
 </div>
+<datalist id="catopts">
+  <option value="Bagues"><option value="Bracelets"><option value="Gourmettes"><option value="Colliers"><option value="Boucles d'oreilles"><option value="Parures">
+</datalist>
 <input type="file" id="pick" accept="image/*" multiple hidden>
 <input type="file" id="hpick" accept="image/*" multiple hidden>
 <script>
@@ -306,6 +311,7 @@ function pcard(p){
     strip+
     '<div class="pf">'+
     '<label for="pn-'+id+'">Nom</label><input id="pn-'+id+'" maxlength="80" value="'+esc(p.name)+'">'+
+    '<label for="pk-'+id+'">Catégorie</label><input id="pk-'+id+'" maxlength="40" list="catopts" placeholder="Ex : Bagues, Bracelets, Gourmettes…" value="'+esc(p.category||'')+'">'+
     '<label for="pd-'+id+'">Description</label><input id="pd-'+id+'" maxlength="200" value="'+esc(p.description)+'">'+
     '<label for="pp-'+id+'">Prix (DA)</label><input id="pp-'+id+'" type="number" inputmode="numeric" value="'+Number(p.price)+'">'+
     '</div>'+
@@ -324,14 +330,14 @@ function pmsg(id,t,bad){
 function jsonRes(r){return r.json().then(function(d){return{ok:r.ok,d:d}})}
 
 function saveP(id){
-  var body={name:$('pn-'+id).value,description:$('pd-'+id).value,price:Number($('pp-'+id).value)};
+  var body={name:$('pn-'+id).value,category:$('pk-'+id).value,description:$('pd-'+id).value,price:Number($('pp-'+id).value)};
   pmsg(id,'Enregistrement...');
   api('/api/admin/products/'+id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
     .then(jsonRes)
     .then(function(x){
       if(!x.ok){pmsg(id,x.d.error||'Erreur',1);return}
       var p=PROD.filter(function(z){return Number(z.id)===id})[0];
-      if(p){p.name=body.name.trim();p.description=body.description.trim();p.price=body.price}
+      if(p){p.name=body.name.trim();p.category=body.category.trim();p.description=body.description.trim();p.price=body.price}
       pmsg(id,'Enregistré. Le site est à jour.');
     })
     .catch(function(){pmsg(id,'Connexion impossible. Réessaie.',1)});
@@ -411,7 +417,7 @@ $('pick').onchange=function(){
 
 $('np-go').onclick=function(){
   var b=this,m=$('np-m');m.textContent='';
-  var body={name:$('np-n').value,description:$('np-d').value,price:Number($('np-p').value)};
+  var body={name:$('np-n').value,category:$('np-c').value,description:$('np-d').value,price:Number($('np-p').value)};
   var files=Array.prototype.slice.call($('np-f').files);
   b.disabled=true;b.textContent='Ajout...';
   api('/api/admin/products',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
@@ -421,7 +427,7 @@ $('np-go').onclick=function(){
       var photos=files.length?uploadMany(x.d.id,files,function(i,n){b.textContent='Photo '+i+' sur '+n+'...'}):Promise.resolve({fail:0});
       return photos.then(function(res){
         if(res.fail)m.textContent='Produit ajouté, mais '+res.fail+' photo(s) non envoyée(s) : ajoute-les depuis la liste.';
-        $('np-n').value='';$('np-d').value='';$('np-p').value='';$('np-f').value='';
+        $('np-n').value='';$('np-c').value='';$('np-d').value='';$('np-p').value='';$('np-f').value='';
         return loadProducts();
       });
     })
