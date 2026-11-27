@@ -161,9 +161,7 @@ input,select{width:100%;padding:12px;border:1px solid var(--line);border-radius:
   .infos{grid-template-columns:1fr;gap:28px}
   h2{font-size:28px}
   .cta{align-self:stretch;justify-content:space-between}
-}.desc{margin:12px 0 0;font-size:14px;line-height:1.7;color:var(--mut)}
-.desc.clamp{display:-webkit-box;-webkit-line-clamp:3;line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
-.more{background:none;border:0;padding:0;margin-top:6px;font:inherit;font-size:13px;color:var(--acc);text-decoration:underline;cursor:pointer}
+}
 </style></head><body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><symbol id="lg" viewBox="0 0 64 68"><circle cx="32" cy="36" r="26" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="32" cy="36" r="22.5" fill="none" stroke="currentColor" stroke-width=".7"/><text x="32" y="46" text-anchor="middle" font-size="30" font-weight="500" fill="currentColor" style="font-family:var(--logo)">L</text><path d="M32 1l6 5.5L32 14l-6-7.5z" style="fill:var(--gold)"/><path d="M26 6.5h12M32 1l-2.2 5.5L32 14l2.2-7.5z" fill="none" stroke="#fff" stroke-width=".5" stroke-opacity=".75"/></symbol></defs></svg>
 <div class="ann">Livraison dans les 58 wilayas · Paiement à la livraison</div>
@@ -389,7 +387,8 @@ function drawGrid(){
   $('h2t').textContent=CAT||'La collection';
   var list=C.products.filter(function(p){return !CAT||(p.category||'').trim()===CAT});
   if(!list.length){$('grid').innerHTML='<p class="mut">Aucun bijou dans cette catégorie pour le moment.</p>';return}
-  $('grid').innerHTML=list.map(function(x){return '<div class="item" onclick="('+NumbeopenFr(x.id)+')"><div class="pic">'+pic(x)+'</div><h3>'+esc(x.name)+'</h3><div class="price">'+fmt(x.price)+'</div><div class="d">'+esc(x.desc)+'</div></div>'}).join('');
+  $('grid').innerHTML=list.map(function(x){return '<div class="item" onclick=openf"('+Number(x.id)+')"><div class="pic">'+pic(x)+'</div><h3>'+esc(x.name)+'</h3><div class="price">'+fmt(x.price)+'</div><div class="d">'+esc(x.desc)+'</div></div>'}).join('');
+  
 }
 loadCart();updCart();
 fetch('/api/config').then(function(r){return r.json()}).then(function(c){
